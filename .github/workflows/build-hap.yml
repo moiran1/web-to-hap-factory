@@ -1,4 +1,4 @@
-name: Build Unsigned HAP
+name: Build Multi-Platform (HAP / APK / IPA)
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ on:
         default: "决策大转盘"
         type: string
       bundle_name:
-        description: "包名 bundleName（如 com.webhap.decisionwheel，留空自动生成）"
+        description: "包名 / Bundle ID（留空自动读取 app.json 或生成）"
         required: false
         default: ""
         type: string
@@ -23,8 +23,23 @@ on:
         required: false
         default: ""
         type: string
+      build_hap:
+        description: "编译 HarmonyOS 未签名 .hap"
+        required: false
+        default: true
+        type: boolean
+      build_apk:
+        description: "编译 Android 可直接安装 .apk（自签名）"
+        required: false
+        default: true
+        type: boolean
+      build_ipa:
+        description: "编译 iOS/iPadOS 未签名 .ipa（私有仓库按 10× 计分钟）"
+        required: false
+        default: false
+        type: boolean
       publish_release:
-        description: "上传到 Releases 页面方便平板直接下载 .hap（免解压）"
+        description: "上传到 Releases 页面方便平板/手机直接下载（免解压）"
         required: false
         default: true
         type: boolean
@@ -33,7 +48,11 @@ permissions:
   contents: write
 
 jobs:
+  # =========================================================
+  # HarmonyOS 未签名 HAP
+  # =========================================================
   build-hap:
+    if: ${{ inputs.build_hap }}
     runs-on: ubuntu-latest
 
     steps:
@@ -55,7 +74,6 @@ jobs:
           set -e
           node scripts/prepare.mjs
           cat build-work/.build-meta.env
-          # 将安全标识变量写入 GITHUB_ENV
           grep -E '^(APP_DIR|BUNDLE_NAME|VERSION_NAME|VERSION_CODE|HAP_FILENAME)=' build-work/.build-meta.env >> "$GITHUB_ENV"
 
       - name: 在 HarmonyOS CI 容器中编译未签名 HAP
@@ -72,17 +90,12 @@ jobs:
               node -v || true
               java -version 2>&1 || true
 
-              # 若 hvigorw / ohpm 不在默认 PATH，自动在常见目录搜索
               if ! command -v hvigorw >/dev/null 2>&1; then
                 FOUND_HV=$(find /opt /root /usr/local /home -maxdepth 5 -type f -name "hvigorw" 2>/dev/null | head -n 1 || true)
                 if [ -n "$FOUND_HV" ]; then
                   export PATH="$(dirname "$FOUND_HV"):$PATH"
                 fi
               fi
-              which ohpm || true
-              which hvigorw || true
-              ohpm --version || true
-              hvigorw --version || true
 
               ohpm config set strict_ssl false || true
               ohpm config set registry https://ohpm.openharmony.cn/ohpm/ || true
@@ -102,21 +115,19 @@ jobs:
           fi
           if [ -z "$RAW_HAP" ]; then
             echo "错误：未找到生成的 .hap 产物"
-            find build-work/entry/build -maxdepth 6 2>/dev/null || true
             exit 1
           fi
           cp "$RAW_HAP" "dist/${HAP_FILENAME}"
-          echo "已生成未签名 HAP: dist/${HAP_FILENAME}"
           ls -lh "dist/${HAP_FILENAME}"
 
-      - name: 上传构建产物 (Artifact)
+      - name: 上传 HAP Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.APP_DIR }}-unsigned-hap
           path: dist/*.hap
           retention-days: 30
 
-      - name: 发布到 Releases 页面（免解压直下 .hap）
+      - name: 发布 HAP 到 Releases
         if: ${{ inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -126,8 +137,207 @@ jobs:
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
               --target "$GITHUB_SHA" \
-              --title "未签名 HAP 构建产物" \
-              --notes "由 GitHub Actions 自动编译的未签名 HarmonyOS ArkWeb .hap 安装包。下载后签名即可安装。"
+              --title "三端安装包构建产物" \
+              --notes "由 GitHub Actions 自动编译的 HarmonyOS (.hap)、Android (.apk)、iOS (.ipa) 安装包。" || true
           fi
           gh release upload "$RELEASE_TAG" "dist/${HAP_FILENAME}" --clobber
-          echo "已上传至 Release (${RELEASE_TAG}): dist/${HAP_FILENAME}"
+
+  # =========================================================
+  # Android 自签可直接安装 APK
+  # =========================================================
+  build-apk:
+    if: ${{ inputs.build_apk }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 准备 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 准备 Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: 注入配置并准备 Android 工程
+        env:
+          APP_DIR: ${{ inputs.app_dir }}
+          APP_NAME: ${{ inputs.app_name }}
+          BUNDLE_NAME: ${{ inputs.bundle_name }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -e
+          node scripts/prepare-apk.mjs
+          cat build-apk/.build-meta.env
+          grep -E '^(APP_DIR|BUNDLE_NAME|VERSION_NAME|VERSION_CODE|APK_FILENAME)=' build-apk/.build-meta.env >> "$GITHUB_ENV"
+
+      - name: 编译并签名 APK
+        run: |
+          set -e
+          cd build-apk
+          gradle assembleRelease --no-daemon
+
+          RAW_APK="$(find app/build/outputs/apk/release -type f -name '*.apk' | head -n 1 || true)"
+          if [ -z "$RAW_APK" ]; then
+            echo "错误：未找到生成的 APK"
+            find app/build/outputs -maxdepth 5 2>/dev/null || true
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS="$(find "${SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          if [ -z "$BUILD_TOOLS" ]; then
+            echo "错误：未找到 Android build-tools"
+            exit 1
+          fi
+
+          mkdir -p ../dist
+          ALIGNED_APK="../dist/aligned.apk"
+          KEYSTORE="../dist/selfsign.keystore"
+
+          "${BUILD_TOOLS}/zipalign" -f -p 4 "$RAW_APK" "$ALIGNED_APK"
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE" \
+            -storepass android \
+            -keypass android \
+            -alias webhap \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=WebHap, OU=Personal, O=WebHap, L=Local, ST=Local, C=CN"
+
+          "${BUILD_TOOLS}/apksigner" sign \
+            --ks "$KEYSTORE" \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --ks-key-alias webhap \
+            --out "../dist/${APK_FILENAME}" \
+            "$ALIGNED_APK"
+
+          rm -f "$ALIGNED_APK" "$KEYSTORE"
+          ls -lh "../dist/${APK_FILENAME}"
+
+      - name: 上传 APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_DIR }}-android-apk
+          path: dist/*.apk
+          retention-days: 30
+
+      - name: 发布 APK 到 Releases
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: hap-releases
+        run: |
+          set -e
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --target "$GITHUB_SHA" \
+              --title "三端安装包构建产物" \
+              --notes "由 GitHub Actions 自动编译的 HarmonyOS (.hap)、Android (.apk)、iOS (.ipa) 安装包。" || true
+          fi
+          gh release upload "$RELEASE_TAG" "dist/${APK_FILENAME}" --clobber
+
+  # =========================================================
+  # iOS / iPadOS 未签名 IPA
+  # =========================================================
+  build-ipa:
+    if: ${{ inputs.build_ipa }}
+    runs-on: macos-latest
+
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 安装 xcodegen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: 注入配置并准备 Xcode 工程
+        env:
+          APP_DIR: ${{ inputs.app_dir }}
+          APP_NAME: ${{ inputs.app_name }}
+          BUNDLE_NAME: ${{ inputs.bundle_name }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -e
+          node scripts/prepare-ipa.mjs
+          cat build-ipa/.build-meta.env
+          grep -E '^(APP_DIR|BUNDLE_NAME|VERSION_NAME|VERSION_CODE|IPA_FILENAME)=' build-ipa/.build-meta.env >> "$GITHUB_ENV"
+
+          # 用 macOS 内置 sips 将图标调整为 1024x1024 通用 AppIcon
+          if [ -f build-ipa/icon-source.png ]; then
+            sips -z 1024 1024 build-ipa/icon-source.png --out build-ipa/Sources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+            rm -f build-ipa/icon-source.png
+          fi
+
+      - name: 编译未签名 IPA
+        run: |
+          set -e
+          cd build-ipa
+          xcodegen generate
+          xcodebuild \
+            -project WebApp.xcodeproj \
+            -scheme WebApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath derived \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO \
+            build
+
+          APP_PATH="derived/Build/Products/Release-iphoneos/WebApp.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "错误：未找到编译产物 WebApp.app"
+            find derived/Build/Products -maxdepth 3 2>/dev/null || true
+            exit 1
+          fi
+
+          mkdir -p Payload ../dist
+          cp -R "$APP_PATH" Payload/
+          zip -r -q "../dist/${IPA_FILENAME}" Payload
+          rm -rf Payload
+          ls -lh "../dist/${IPA_FILENAME}"
+
+      - name: 上传 IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_DIR }}-unsigned-ipa
+          path: dist/*.ipa
+          retention-days: 30
+
+      - name: 发布 IPA 到 Releases
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: hap-releases
+        run: |
+          set -e
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --target "$GITHUB_SHA" \
+              --title "三端安装包构建产物" \
+              --notes "由 GitHub Actions 自动编译的 HarmonyOS (.hap)、Android (.apk)、iOS (.ipa) 安装包。" || true
+          fi
+          gh release upload "$RELEASE_TAG" "dist/${IPA_FILENAME}" --clobber

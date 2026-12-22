@@ -1,5 +1,8 @@
 build-work/
+build-apk/
+build-ipa/
 dist/
 node_modules/
 .DS_Store
 *.log
+*.keystore
