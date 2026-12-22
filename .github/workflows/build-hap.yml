@@ -184,6 +184,11 @@ jobs:
           grep -E '^(APP_DIR|BUNDLE_NAME|VERSION_NAME|VERSION_CODE|APK_FILENAME|RELEASE_TAG)=' build-apk/.build-meta.env >> "$GITHUB_ENV"
 
       - name: 编译并签名 APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -e
           cd build-apk
@@ -205,26 +210,50 @@ jobs:
 
           mkdir -p ../dist
           ALIGNED_APK="../dist/aligned.apk"
-          KEYSTORE="../dist/selfsign.keystore"
-
           "${BUILD_TOOLS}/zipalign" -f -p 4 "$RAW_APK" "$ALIGNED_APK"
-          keytool -genkeypair -v \
-            -keystore "$KEYSTORE" \
-            -storepass android \
-            -keypass android \
-            -alias webhap \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=WebHap, OU=Personal, O=WebHap, L=Local, ST=Local, C=CN"
 
-          "${BUILD_TOOLS}/apksigner" sign \
-            --ks "$KEYSTORE" \
-            --ks-pass pass:android \
-            --key-pass pass:android \
-            --ks-key-alias webhap \
-            --out "../dist/${APK_FILENAME}" \
-            "$ALIGNED_APK"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            KEYSTORE="../dist/release.p12"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE"
+            KS_PASS="${ANDROID_KEYSTORE_PASSWORD}"
+            KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS:-webhap}"
+            if [ -z "$KS_PASS" ]; then
+              echo "错误：已配置 ANDROID_KEYSTORE_BASE64，但缺少 ANDROID_KEYSTORE_PASSWORD"
+              rm -f "$ALIGNED_APK" "$KEYSTORE"
+              exit 1
+            fi
+            export KS_PASS KEY_PASS
+            "${BUILD_TOOLS}/apksigner" sign \
+              --ks "$KEYSTORE" \
+              --ks-pass env:KS_PASS \
+              --key-pass env:KEY_PASS \
+              --ks-key-alias "$KEY_ALIAS" \
+              --out "../dist/${APK_FILENAME}" \
+              "$ALIGNED_APK"
+            echo "✅ 已使用固定签名证书签名（支持直接覆盖升级）"
+            "${BUILD_TOOLS}/apksigner" verify --print-certs "../dist/${APK_FILENAME}" | grep -E "SHA-256 digest" || true
+            unset KS_PASS KEY_PASS
+          else
+            KEYSTORE="../dist/selfsign.keystore"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE" \
+              -storepass android \
+              -keypass android \
+              -alias webhap \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=WebHap, OU=Personal, O=WebHap, L=Local, ST=Local, C=CN"
+            "${BUILD_TOOLS}/apksigner" sign \
+              --ks "$KEYSTORE" \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --ks-key-alias webhap \
+              --out "../dist/${APK_FILENAME}" \
+              "$ALIGNED_APK"
+            echo "⚠️ 未配置固定签名 Secret，已使用临时自签证书"
+          fi
 
           rm -f "$ALIGNED_APK" "$KEYSTORE"
           ls -lh "../dist/${APK_FILENAME}"

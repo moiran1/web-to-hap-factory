@@ -30,6 +30,15 @@
 - **安卓手机/平板**：下载 `.apk` 点开允许「安装未知应用」即可直接安装，永久有效。
 - **iPhone / iPad**：下载未签名 `.ipa`，使用 Sideloadly / AltStore / SideStore / TrollStore 或个人证书签名安装（已使用固定源 `app://localhost`，7 天续签重装不丢存档）。
 
+### Android 固定签名配置（支持以后直接覆盖升级）
+在 GitHub 仓库 **Settings → Secrets and variables → Actions → New repository secret** 中添加以下 4 项（即使仓库公开也完全加密不可见）：
+- `ANDROID_KEYSTORE_BASE64`（PKCS12 `.p12` / `.keystore` 文件的 Base64）
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+配置后，`build-apk` 会自动使用你的固定证书签名并打印 SHA-256 指纹；未配置时则自动回退到临时自签证书。
+
 ---
 
 ## 二、以后新增其他网页项目怎么操作？
