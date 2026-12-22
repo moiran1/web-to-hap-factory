@@ -1,0 +1,84 @@
+$:
+  web_trigger_build_hap:
+    - name: "build-unsigned-hap"
+      docker:
+        image: ghcr.io/dalongzhuazi/harmonyos-ci:api26r
+      stages:
+        - name: "检查编译环境"
+          script: |
+            echo "=== 当前触发参数 ==="
+            echo "APP_DIR=${APP_DIR:-decision-wheel}"
+            echo "APP_NAME=${APP_NAME:-}"
+            echo "BUNDLE_NAME=${BUNDLE_NAME:-}"
+            echo "VERSION_NAME=${VERSION_NAME:-}"
+            echo "RELEASE_TAG=${RELEASE_TAG:-hap-releases}"
+            echo "=== 工具链版本 ==="
+            node -v
+            java -version || true
+            which ohpm || true
+            which hvigorw || true
+            ohpm --version || true
+            hvigorw --version || true
+
+        - name: "注入配置并准备构建工程"
+          script: |
+            export APP_DIR="${APP_DIR:-decision-wheel}"
+            export RELEASE_TAG="${RELEASE_TAG:-hap-releases}"
+            node scripts/prepare.mjs
+            cat build-work/.build-meta.env
+
+        - name: "编译未签名 HAP"
+          script: |
+            set -e
+            set -o allexport
+            . ./build-work/.build-meta.env
+            set +o allexport
+
+            ohpm config set strict_ssl false || true
+            ohpm config set registry https://ohpm.openharmony.cn/ohpm/ || true
+
+            cd build-work
+            ohpm install --all
+
+            # 若镜像内置了 hvigorw，优先调用它进行容器构建
+            if command -v hvigorw >/dev/null 2>&1; then
+              hvigorw clean --no-daemon || true
+              hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon
+            elif [ -x ./hvigorw ]; then
+              ./hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon
+            else
+              echo "错误：未找到 hvigorw，请检查容器镜像环境"
+              exit 1
+            fi
+
+            cd ..
+            mkdir -p dist
+            RAW_HAP="$(find build-work/entry/build -type f -name '*-unsigned.hap' | head -n 1)"
+            if [ -z "$RAW_HAP" ]; then
+              RAW_HAP="$(find build-work/entry/build -type f -name '*.hap' | head -n 1)"
+            fi
+            if [ -z "$RAW_HAP" ]; then
+              echo "错误：未找到生成的 .hap 产物"
+              find build-work/entry/build -maxdepth 5 2>/dev/null || true
+              exit 1
+            fi
+
+            cp "$RAW_HAP" "dist/${HAP_FILENAME}"
+            echo "已生成未签名 HAP: dist/${HAP_FILENAME}"
+            ls -lh "dist/${HAP_FILENAME}"
+
+        - name: "创建或更新 Release"
+          type: git:release
+          options:
+            tag: ${RELEASE_TAG:-hap-releases}
+            title: "未签名 HAP 构建产物 (${RELEASE_TAG:-hap-releases})"
+            description: "由 CNB 云端打包工厂自动编译的未签名 HarmonyOS ArkWeb .hap 安装包。下载后签名即可安装。"
+            preRelease: false
+            overlying: true
+
+        - name: "上传未签名 HAP 到 Release 附件"
+          image: cnbcool/attachments:latest
+          settings:
+            tag: ${RELEASE_TAG:-hap-releases}
+            attachments:
+              - "dist/*.hap"

@@ -1,0 +1,25 @@
+buttons:
+  - name: "打包未签名 HAP"
+    description: "选择 apps/ 下的网页项目，自定义名称/包名/版本，云端生成未签名 .hap 并挂载到 Release"
+    event: web_trigger_build_hap
+    inputs:
+      - name: APP_DIR
+        label: "网页项目目录（apps/ 下的文件夹名）"
+        type: input
+        default: "decision-wheel"
+      - name: APP_NAME
+        label: "App 桌面名称（留空则读取 app.json）"
+        type: input
+        default: "决策大转盘"
+      - name: BUNDLE_NAME
+        label: "包名 bundleName（如 com.webhap.decisionwheel，留空自动生成）"
+        type: input
+        default: ""
+      - name: VERSION_NAME
+        label: "版本号（如 1.0.0，留空读取 app.json）"
+        type: input
+        default: ""
+      - name: RELEASE_TAG
+        label: "Release 标签（产物将上传到此标签页供下载）"
+        type: input
+        default: "hap-releases"

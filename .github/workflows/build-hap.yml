@@ -1,0 +1,133 @@
+name: Build Unsigned HAP
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_dir:
+        description: "apps/ 下的网页项目目录名"
+        required: true
+        default: "decision-wheel"
+        type: string
+      app_name:
+        description: "App 桌面名称（留空则读取 app.json）"
+        required: false
+        default: "决策大转盘"
+        type: string
+      bundle_name:
+        description: "包名 bundleName（如 com.webhap.decisionwheel，留空自动生成）"
+        required: false
+        default: ""
+        type: string
+      version_name:
+        description: "版本号（如 1.0.0，留空读取 app.json）"
+        required: false
+        default: ""
+        type: string
+      publish_release:
+        description: "上传到 Releases 页面方便平板直接下载 .hap（免解压）"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-hap:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 注入配置并准备构建工程
+        env:
+          APP_DIR: ${{ inputs.app_dir }}
+          APP_NAME: ${{ inputs.app_name }}
+          BUNDLE_NAME: ${{ inputs.bundle_name }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -e
+          node scripts/prepare.mjs
+          cat build-work/.build-meta.env
+          # 将安全标识变量写入 GITHUB_ENV
+          grep -E '^(APP_DIR|BUNDLE_NAME|VERSION_NAME|VERSION_CODE|HAP_FILENAME)=' build-work/.build-meta.env >> "$GITHUB_ENV"
+
+      - name: 在 HarmonyOS CI 容器中编译未签名 HAP
+        run: |
+          set -e
+          docker pull ghcr.io/dalongzhuazi/harmonyos-ci:api26r
+          docker run --rm \
+            -v "${PWD}/build-work:/workspace" \
+            -w /workspace \
+            ghcr.io/dalongzhuazi/harmonyos-ci:api26r \
+            sh -c '
+              set -e
+              echo "=== 容器环境检测 ==="
+              node -v || true
+              java -version 2>&1 || true
+
+              # 若 hvigorw / ohpm 不在默认 PATH，自动在常见目录搜索
+              if ! command -v hvigorw >/dev/null 2>&1; then
+                FOUND_HV=$(find /opt /root /usr/local /home -maxdepth 5 -type f -name "hvigorw" 2>/dev/null | head -n 1 || true)
+                if [ -n "$FOUND_HV" ]; then
+                  export PATH="$(dirname "$FOUND_HV"):$PATH"
+                fi
+              fi
+              which ohpm || true
+              which hvigorw || true
+              ohpm --version || true
+              hvigorw --version || true
+
+              ohpm config set strict_ssl false || true
+              ohpm config set registry https://ohpm.openharmony.cn/ohpm/ || true
+              ohpm install --all
+
+              hvigorw clean --no-daemon || true
+              hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon
+            '
+
+      - name: 提取并重命名未签名 HAP
+        run: |
+          set -e
+          mkdir -p dist
+          RAW_HAP="$(find build-work/entry/build -type f -name '*-unsigned.hap' | head -n 1 || true)"
+          if [ -z "$RAW_HAP" ]; then
+            RAW_HAP="$(find build-work/entry/build -type f -name '*.hap' | head -n 1 || true)"
+          fi
+          if [ -z "$RAW_HAP" ]; then
+            echo "错误：未找到生成的 .hap 产物"
+            find build-work/entry/build -maxdepth 6 2>/dev/null || true
+            exit 1
+          fi
+          cp "$RAW_HAP" "dist/${HAP_FILENAME}"
+          echo "已生成未签名 HAP: dist/${HAP_FILENAME}"
+          ls -lh "dist/${HAP_FILENAME}"
+
+      - name: 上传构建产物 (Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_DIR }}-unsigned-hap
+          path: dist/*.hap
+          retention-days: 30
+
+      - name: 发布到 Releases 页面（免解压直下 .hap）
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: hap-releases
+        run: |
+          set -e
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --target "$GITHUB_SHA" \
+              --title "未签名 HAP 构建产物" \
+              --notes "由 GitHub Actions 自动编译的未签名 HarmonyOS ArkWeb .hap 安装包。下载后签名即可安装。"
+          fi
+          gh release upload "$RELEASE_TAG" "dist/${HAP_FILENAME}" --clobber
+          echo "已上传至 Release (${RELEASE_TAG}): dist/${HAP_FILENAME}"

@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>高颜值物理决策大转盘</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶栏 -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+            <circle cx="14" cy="14" r="11.5" stroke="currentColor" stroke-width="2.2"/>
+            <path d="M14 2.5A11.5 11.5 0 0 1 25.5 14H14V2.5Z" fill="#FF6B4A"/>
+            <path d="M14 25.5A11.5 11.5 0 0 1 2.5 14H14V25.5Z" fill="#3B82F6" opacity="0.85"/>
+            <path d="M25.5 14A11.5 11.5 0 0 1 14 25.5V14H25.5Z" fill="#FBBF24" opacity="0.9"/>
+            <circle cx="14" cy="14" r="3.4" fill="var(--surface-solid)" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M14 0.5L16.8 5.2H11.2L14 0.5Z" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">决策大转盘</h1>
+          <span id="header-wheel-badge" class="brand-badge">🍜 今天吃什么</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <span id="today-date-badge" class="date-badge" title="自动读取本机今天日期">📅 今日</span>
+        <button id="btn-sound" class="icon-btn" type="button" aria-label="开关音效" aria-pressed="false" title="开关音效">
+          <svg class="icon-sound-on" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <svg class="icon-sound-off" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="23" y1="9" x2="17" y2="15"/>
+            <line x1="17" y1="9" x2="23" y2="15"/>
+          </svg>
+          <span class="btn-label-inline">音效</span>
+        </button>
+
+        <button id="btn-theme" class="icon-btn" type="button" aria-label="切换亮暗主题" title="切换亮暗主题">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <span class="btn-label-inline" id="theme-label">暗夜</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 主体 -->
+    <main class="app-main">
+      <!-- 左侧转盘舞台 -->
+      <section class="wheel-stage" aria-label="转盘操作区">
+        <div class="stage-status">
+          <div id="wheel-status" class="status-pill">🍜 今天吃什么 · 共 8 项</div>
+          <div id="excluded-bar" class="excluded-bar" hidden>
+            <span id="excluded-text">已临时剔除 0 项</span>
+            <button id="btn-restore-excluded" class="link-btn" type="button">恢复全部</button>
+          </div>
+          <div id="cooldown-bar" class="cooldown-bar" hidden>
+            <span id="cooldown-text">❄️ 冷却中 0 项</span>
+            <button id="btn-view-cooldown" class="link-btn" type="button">查看</button>
+            <button id="btn-clear-all-cooldown" class="link-btn" type="button">全部解除</button>
+          </div>
+        </div>
+
+        <div class="wheel-arena">
+          <div id="wheel-wrapper" class="wheel-wrapper">
+            <canvas id="wheel-canvas" aria-label="决策转盘画布，可按住手指顺时针或逆时针甩动"></canvas>
+            <button id="btn-center-spin" class="wheel-center-btn" type="button" aria-label="点击开始旋转">
+              <span class="center-btn-text">转！</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="stage-controls">
+          <button id="btn-spin" class="primary-spin-btn" type="button">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+              <polyline points="21 3 21 9 15 9"/>
+            </svg>
+            <span id="btn-spin-text">开始旋转</span>
+          </button>
+          <p class="stage-hint">支持直接按住转盘顺 / 逆时针甩动，旋转中也可抓停重甩</p>
+        </div>
+      </section>
+
+      <!-- 右侧控制面板 -->
+      <aside class="control-panel" aria-label="设置与记录面板">
+        <div id="segmented-tabs" class="segmented-tabs" role="tablist" aria-label="功能切换">
+          <button id="tab-btn-templates" class="tab-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="tab-templates">
+            模板
+          </button>
+          <button id="tab-btn-options" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-options">
+            编辑
+          </button>
+          <button id="tab-btn-meals" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-meals">
+            饮食表
+            <span id="meal-count" class="tab-badge" hidden>0</span>
+          </button>
+          <button id="tab-btn-history" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-history">
+            记录
+            <span id="history-count" class="tab-badge" hidden>0</span>
+          </button>
+        </div>
+
+        <div class="panel-body">
+          <!-- 面板 1：场景模板 -->
+          <section id="tab-templates" class="tab-pane is-active" role="tabpanel" aria-labelledby="tab-btn-templates">
+            <div class="pane-intro">
+              <h2 class="pane-title">选择转盘场景</h2>
+              <p class="pane-desc">点一下立即换盘，所有修改自动保存在本机浏览器</p>
+            </div>
+
+            <div id="template-grid" class="template-grid"></div>
+
+            <div class="pane-footer-actions">
+              <button id="btn-new-wheel" class="secondary-btn full-width" type="button">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19"/>
+                  <line x1="5" y1="12" x2="19" y2="12"/>
+                </svg>
+                新建自定义转盘
+              </button>
+              <button id="btn-restore-template-from-grid" class="ghost-btn full-width" type="button" hidden>
+                恢复当前内置模板默认选项
+              </button>
+              <button id="btn-open-backup" class="ghost-btn full-width" type="button">
+                📦 备份 / 迁移数据
+              </button>
+            </div>
+          </section>
+
+          <!-- 面板 2：选项编辑 -->
+          <section id="tab-options" class="tab-pane" role="tabpanel" aria-labelledby="tab-btn-options" hidden>
+            <div class="wheel-meta-card">
+              <div class="wheel-meta-row">
+                <span id="meta-wheel-emoji" class="meta-emoji" aria-hidden="true">🍜</span>
+                <input id="input-wheel-name" class="wheel-name-input" type="text" maxlength="24" placeholder="转盘名称" aria-label="转盘名称">
+              </div>
+              <div class="wheel-meta-actions">
+                <button id="btn-reset-default-wheel" class="chip-btn" type="button" hidden>恢复默认</button>
+                <button id="btn-delete-wheel" class="chip-btn is-danger" type="button" hidden>删除此转盘</button>
+              </div>
+            </div>
+
+            <div id="meal-mode-setting" class="meal-mode-card" hidden>
+              <div class="meal-mode-text">
+                <div class="meal-mode-title">🍱 关联每日饮食表</div>
+                <div class="meal-mode-desc">旋转前询问午/晚饭，确定后记入饮食表</div>
+              </div>
+              <label class="toggle-switch" aria-label="关联每日饮食表">
+                <input id="toggle-meal-mode" type="checkbox" role="switch">
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+
+            <form id="form-add-option" class="add-option-bar" autocomplete="off">
+              <input id="input-new-option" class="text-input" type="text" maxlength="32" placeholder="输入新选项，回车添加…" aria-label="新选项名称">
+              <button id="btn-add-option" class="accent-btn" type="submit">添加</button>
+            </form>
+
+            <div class="editor-mode-switch" role="group" aria-label="编辑模式">
+              <button id="btn-mode-list" class="mode-pill is-active" type="button">逐条编辑</button>
+              <button id="btn-mode-batch" class="mode-pill" type="button">批量粘贴</button>
+            </div>
+
+            <!-- 逐条编辑视图 -->
+            <div id="list-editor">
+              <div class="weight-tip">点击 <strong>− / +</strong> 调节权重（1~10），扇区大小与中奖概率实时联动</div>
+              <ul id="option-list" class="option-list"></ul>
+              <div class="option-toolbar">
+                <button id="btn-shuffle-options" class="chip-btn" type="button">打乱顺序</button>
+                <button id="btn-reset-weights" class="chip-btn" type="button">重置权重</button>
+                <button id="btn-clear-options" class="chip-btn is-danger" type="button">清空全部</button>
+              </div>
+            </div>
+
+            <!-- 批量粘贴视图 -->
+            <div id="batch-editor" hidden>
+              <p class="batch-hint">每行一个选项；可选在末尾加 <code>*权重</code>（例如 <code>火锅 *2</code>，权重范围 1~10）。</p>
+              <textarea id="textarea-batch" class="batch-textarea" rows="10" placeholder="火锅 *2&#10;烧烤&#10;麻辣烫&#10;日料"></textarea>
+              <div class="batch-actions">
+                <button id="btn-apply-batch" class="accent-btn full-width" type="button">应用批量文本</button>
+                <button id="btn-cancel-batch" class="ghost-btn full-width" type="button">返回逐条编辑</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 面板 3：每日饮食记录表 -->
+          <section id="tab-meals" class="tab-pane" role="tabpanel" aria-labelledby="tab-btn-meals" hidden>
+            <div class="meal-header">
+              <div>
+                <h2 class="pane-title">每日饮食记录表</h2>
+                <p id="meal-summary" class="pane-desc">最终确定「就它了」后自动记入</p>
+              </div>
+              <button id="btn-clear-meals" class="chip-btn is-danger" type="button">清空饮食表</button>
+            </div>
+            <div id="meal-table-wrap" class="meal-table-wrap" hidden>
+              <table class="meal-table" aria-label="每日午饭与晚饭记录表">
+                <thead>
+                  <tr>
+                    <th scope="col">日期</th>
+                    <th scope="col">☀️ 午饭</th>
+                    <th scope="col">🌙 晚饭</th>
+                  </tr>
+                </thead>
+                <tbody id="meal-table-body"></tbody>
+              </table>
+            </div>
+            <div id="meal-empty" class="empty-state">
+              <div class="empty-emoji" aria-hidden="true">🍱</div>
+              <p class="empty-title">还没有饮食记录</p>
+              <p class="empty-desc">点击旋转后选「午饭」或「晚饭」，最终点「就它了」就会记到这里</p>
+            </div>
+          </section>
+
+          <!-- 面板 4：抽签记录 -->
+          <section id="tab-history" class="tab-pane" role="tabpanel" aria-labelledby="tab-btn-history" hidden>
+            <div class="history-header">
+              <div>
+                <h2 class="pane-title">最近抽签记录</h2>
+                <p class="pane-desc">最多自动保留最近 100 次结果</p>
+              </div>
+              <button id="btn-clear-history" class="chip-btn is-danger" type="button">清空记录</button>
+            </div>
+            <ul id="history-list" class="history-list"></ul>
+            <div id="history-empty" class="empty-state">
+              <div class="empty-emoji" aria-hidden="true">🎯</div>
+              <p class="empty-title">还没有抽签记录</p>
+              <p class="empty-desc">快点「开始旋转」或按住转盘甩一圈吧！</p>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- 全屏彩带礼花层 -->
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <!-- 抽奖前餐次询问弹窗 -->
+  <div id="meal-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="meal-modal-title" hidden>
+    <div class="modal-card meal-modal-card">
+      <div class="modal-eyebrow" id="meal-modal-date">📅 今天</div>
+      <h2 id="meal-modal-title" class="meal-modal-title">这顿吃午饭还是晚饭？</h2>
+      <p class="meal-modal-desc">最终点「就它了」后会自动记入饮食表</p>
+      <div class="meal-choice-grid">
+        <button id="btn-choose-lunch" class="meal-card-btn" type="button">
+          <span id="badge-lunch-rec" class="meal-rec-tag" hidden>推荐</span>
+          <span class="meal-card-emoji" aria-hidden="true">☀️</span>
+          <span class="meal-card-label">午饭</span>
+        </button>
+        <button id="btn-choose-dinner" class="meal-card-btn" type="button">
+          <span id="badge-dinner-rec" class="meal-rec-tag" hidden>推荐</span>
+          <span class="meal-card-emoji" aria-hidden="true">🌙</span>
+          <span class="meal-card-label">晚饭</span>
+        </button>
+      </div>
+      <button id="btn-choose-skip" class="ghost-btn full-width" type="button">跳过，仅抽签不记饮食表</button>
+    </div>
+  </div>
+
+  <!-- 中奖结果弹窗 -->
+  <div id="result-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="result-title" hidden>
+    <div class="modal-card">
+      <button id="btn-close-result-x" class="modal-close-x" type="button" aria-label="直接关闭" title="直接关闭，不做操作">×</button>
+      <div class="modal-eyebrow">🎉 就决定是它啦</div>
+      <div id="result-swatch" class="result-swatch" aria-hidden="true"></div>
+      <h2 id="result-title" class="result-title">火锅</h2>
+      <p id="result-meta" class="result-meta">来自「今天吃什么」· 概率 12.5%</p>
+
+      <div id="meal-confirm-row" class="meal-confirm-row" aria-label="记入今日饮食表">
+        <span class="meal-confirm-label">记入饮食表</span>
+        <div class="meal-choice-pills" role="group" aria-label="选择餐次">
+          <button class="meal-choice-pill" type="button" data-meal="lunch">☀️ 午饭</button>
+          <button class="meal-choice-pill" type="button" data-meal="dinner">🌙 晚饭</button>
+          <button class="meal-choice-pill" type="button" data-meal="none">不记</button>
+        </div>
+      </div>
+
+      <div class="cooldown-picker" aria-label="设置冷却天数">
+        <div class="cooldown-picker-head">
+          <span id="cooldown-picker-title" class="cooldown-picker-title">吃完后多久不再抽到？</span>
+          <span id="modal-today-label" class="cooldown-today-tag">今天</span>
+        </div>
+        <div class="cooldown-presets" role="group" aria-label="快捷冷却天数">
+          <button class="cooldown-pill" type="button" data-days="0">不设</button>
+          <button class="cooldown-pill" type="button" data-days="1">1天</button>
+          <button class="cooldown-pill" type="button" data-days="3">3天</button>
+          <button class="cooldown-pill" type="button" data-days="5">5天</button>
+          <button class="cooldown-pill" type="button" data-days="7">7天</button>
+          <label class="cooldown-custom" title="自定义天数（1~365）">
+            <input id="input-cooldown-days" type="number" min="1" max="365" inputmode="numeric" placeholder="自填" aria-label="自定义冷却天数">
+            <span>天</span>
+          </label>
+        </div>
+        <p id="cooldown-preview" class="cooldown-preview">不设冷却，下次仍可抽到</p>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btn-accept" class="primary-spin-btn modal-btn-primary" type="button">就它了</button>
+        <button id="btn-exclude-respin" class="secondary-btn modal-btn-secondary" type="button">剔除这项再转一次</button>
+        <button id="btn-dismiss-result" class="ghost-btn modal-btn-dismiss" type="button">直接关闭，不做操作</button>
+      </div>
+      <p id="result-exclude-note" class="modal-note" hidden>当前可用选项不足 2 项，无法继续剔除</p>
+    </div>
+  </div>
+
+  <!-- 数据备份与迁移弹窗 -->
+  <div id="backup-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="backup-modal-title" hidden>
+    <div class="modal-card backup-modal-card">
+      <button id="btn-close-backup-x" class="modal-close-x" type="button" aria-label="关闭" title="关闭">×</button>
+      <h2 id="backup-modal-title" class="backup-modal-title">📦 备份 / 迁移数据</h2>
+      <p class="backup-modal-desc">可在网页预览版、离线单文件版与鸿蒙 App 之间完整搬家（含菜品、权重、冷却期、饮食表与历史记录）。</p>
+
+      <div class="backup-section">
+        <div class="backup-section-title">导出当前数据</div>
+        <div class="backup-btn-row">
+          <button id="btn-export-file" class="secondary-btn" type="button">📤 导出 JSON</button>
+          <button id="btn-copy-backup" class="secondary-btn" type="button">📋 复制备份码</button>
+        </div>
+      </div>
+
+      <div class="backup-section">
+        <div class="backup-section-title">导入恢复数据（会覆盖当前存档）</div>
+        <input id="input-import-file" type="file" accept=".json,application/json" hidden>
+        <button id="btn-import-file" class="secondary-btn full-width" type="button">📥 选择 JSON 文件导入</button>
+        <textarea id="textarea-import-backup" class="backup-textarea" rows="4" placeholder="或者把复制好的备份码粘贴到这里…"></textarea>
+        <button id="btn-import-text" class="primary-spin-btn backup-apply-btn" type="button">应用粘贴的备份</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 轻量 Toast 提示 -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
