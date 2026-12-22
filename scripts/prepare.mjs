@@ -163,13 +163,15 @@ for (const rel of placeholderFiles) {
 const safeSlug = appDirName.replace(/[^a-zA-Z0-9_-]/g, '-');
 const safeVer = versionName.replace(/[^a-zA-Z0-9._-]/g, '-');
 const hapFilename = `${safeSlug}-v${safeVer}-unsigned.hap`;
+const releaseTag = `${safeSlug}-v${safeVer}`;
 const metaLines = [
   `APP_DIR=${appDirName}`,
   `APP_NAME=${JSON.stringify(appName)}`,
   `BUNDLE_NAME=${rawBundle}`,
   `VERSION_NAME=${versionName}`,
   `VERSION_CODE=${versionCode}`,
-  `HAP_FILENAME=${hapFilename}`
+  `HAP_FILENAME=${hapFilename}`,
+  `RELEASE_TAG=${releaseTag}`
 ];
 fs.writeFileSync(path.join(workDir, '.build-meta.env'), metaLines.join('\n') + '\n', 'utf8');
 

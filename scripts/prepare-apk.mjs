@@ -157,12 +157,14 @@ for (const rel of [
 const safeSlug = appDirName.replace(/[^a-zA-Z0-9_-]/g, '-');
 const safeVer = versionName.replace(/[^a-zA-Z0-9._-]/g, '-');
 const apkFilename = `${safeSlug}-v${safeVer}-android.apk`;
+const releaseTag = `${safeSlug}-v${safeVer}`;
 const metaLines = [
   `APP_DIR=${appDirName}`,
   `BUNDLE_NAME=${rawBundle}`,
   `VERSION_NAME=${versionName}`,
   `VERSION_CODE=${versionCode}`,
-  `APK_FILENAME=${apkFilename}`
+  `APK_FILENAME=${apkFilename}`,
+  `RELEASE_TAG=${releaseTag}`
 ];
 fs.writeFileSync(path.join(workDir, '.build-meta.env'), metaLines.join('\n') + '\n', 'utf8');
 

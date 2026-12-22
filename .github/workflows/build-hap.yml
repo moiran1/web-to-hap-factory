@@ -74,7 +74,7 @@ jobs:
           set -e
           node scripts/prepare.mjs
           cat build-work/.build-meta.env
-          grep -E '^(APP_DIR|BUNDLE_NAME|VERSION_NAME|VERSION_CODE|HAP_FILENAME)=' build-work/.build-meta.env >> "$GITHUB_ENV"
+          grep -E '^(APP_DIR|BUNDLE_NAME|VERSION_NAME|VERSION_CODE|HAP_FILENAME|RELEASE_TAG)=' build-work/.build-meta.env >> "$GITHUB_ENV"
 
       - name: 在 HarmonyOS CI 容器中编译未签名 HAP
         run: |
@@ -127,18 +127,20 @@ jobs:
           path: dist/*.hap
           retention-days: 30
 
-      - name: 发布 HAP 到 Releases
+      - name: 发布 HAP 到独立版本 Release
         if: ${{ inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: hap-releases
+          DISPLAY_NAME: ${{ inputs.app_name }}
         run: |
           set -e
+          TITLE="${DISPLAY_NAME:-$APP_DIR} v${VERSION_NAME}"
+          NOTES="$(printf '**项目**: `%s`\n**包名**: `%s`\n**版本**: `%s` (`%s`)\n**提交**: `%s`\n\n### 安装说明\n- **HarmonyOS (`.hap`)**：未签名包，需签名后安装\n- **Android (`.apk`)**：已自签名，点开直接安装\n- **iOS/iPadOS (`.ipa`)**：未签名包，需自签工具安装' "$APP_DIR" "$BUNDLE_NAME" "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SHA")"
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
               --target "$GITHUB_SHA" \
-              --title "三端安装包构建产物" \
-              --notes "由 GitHub Actions 自动编译的 HarmonyOS (.hap)、Android (.apk)、iOS (.ipa) 安装包。" || true
+              --title "$TITLE" \
+              --notes "$NOTES" || true
           fi
           gh release upload "$RELEASE_TAG" "dist/${HAP_FILENAME}" --clobber
 
@@ -179,7 +181,7 @@ jobs:
           set -e
           node scripts/prepare-apk.mjs
           cat build-apk/.build-meta.env
-          grep -E '^(APP_DIR|BUNDLE_NAME|VERSION_NAME|VERSION_CODE|APK_FILENAME)=' build-apk/.build-meta.env >> "$GITHUB_ENV"
+          grep -E '^(APP_DIR|BUNDLE_NAME|VERSION_NAME|VERSION_CODE|APK_FILENAME|RELEASE_TAG)=' build-apk/.build-meta.env >> "$GITHUB_ENV"
 
       - name: 编译并签名 APK
         run: |
@@ -234,18 +236,20 @@ jobs:
           path: dist/*.apk
           retention-days: 30
 
-      - name: 发布 APK 到 Releases
+      - name: 发布 APK 到独立版本 Release
         if: ${{ inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: hap-releases
+          DISPLAY_NAME: ${{ inputs.app_name }}
         run: |
           set -e
+          TITLE="${DISPLAY_NAME:-$APP_DIR} v${VERSION_NAME}"
+          NOTES="$(printf '**项目**: `%s`\n**包名**: `%s`\n**版本**: `%s` (`%s`)\n**提交**: `%s`\n\n### 安装说明\n- **HarmonyOS (`.hap`)**：未签名包，需签名后安装\n- **Android (`.apk`)**：已自签名，点开直接安装\n- **iOS/iPadOS (`.ipa`)**：未签名包，需自签工具安装' "$APP_DIR" "$BUNDLE_NAME" "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SHA")"
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
               --target "$GITHUB_SHA" \
-              --title "三端安装包构建产物" \
-              --notes "由 GitHub Actions 自动编译的 HarmonyOS (.hap)、Android (.apk)、iOS (.ipa) 安装包。" || true
+              --title "$TITLE" \
+              --notes "$NOTES" || true
           fi
           gh release upload "$RELEASE_TAG" "dist/${APK_FILENAME}" --clobber
 
@@ -282,7 +286,7 @@ jobs:
           set -e
           node scripts/prepare-ipa.mjs
           cat build-ipa/.build-meta.env
-          grep -E '^(APP_DIR|BUNDLE_NAME|VERSION_NAME|VERSION_CODE|IPA_FILENAME)=' build-ipa/.build-meta.env >> "$GITHUB_ENV"
+          grep -E '^(APP_DIR|BUNDLE_NAME|VERSION_NAME|VERSION_CODE|IPA_FILENAME|RELEASE_TAG)=' build-ipa/.build-meta.env >> "$GITHUB_ENV"
 
           # 用 macOS 内置 sips 将图标调整为 1024x1024 通用 AppIcon
           if [ -f build-ipa/icon-source.png ]; then
@@ -327,17 +331,19 @@ jobs:
           path: dist/*.ipa
           retention-days: 30
 
-      - name: 发布 IPA 到 Releases
+      - name: 发布 IPA 到独立版本 Release
         if: ${{ inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: hap-releases
+          DISPLAY_NAME: ${{ inputs.app_name }}
         run: |
           set -e
+          TITLE="${DISPLAY_NAME:-$APP_DIR} v${VERSION_NAME}"
+          NOTES="$(printf '**项目**: `%s`\n**包名**: `%s`\n**版本**: `%s` (`%s`)\n**提交**: `%s`\n\n### 安装说明\n- **HarmonyOS (`.hap`)**：未签名包，需签名后安装\n- **Android (`.apk`)**：已自签名，点开直接安装\n- **iOS/iPadOS (`.ipa`)**：未签名包，需自签工具安装' "$APP_DIR" "$BUNDLE_NAME" "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SHA")"
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
               --target "$GITHUB_SHA" \
-              --title "三端安装包构建产物" \
-              --notes "由 GitHub Actions 自动编译的 HarmonyOS (.hap)、Android (.apk)、iOS (.ipa) 安装包。" || true
+              --title "$TITLE" \
+              --notes "$NOTES" || true
           fi
           gh release upload "$RELEASE_TAG" "dist/${IPA_FILENAME}" --clobber

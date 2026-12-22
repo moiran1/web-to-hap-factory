@@ -20,6 +20,6 @@ buttons:
         type: input
         default: ""
       - name: RELEASE_TAG
-        label: "Release 标签（产物将上传到此标签页供下载）"
+        label: "Release 标签（留空自动生成：项目名-v版本号）"
         type: input
-        default: "hap-releases"
+        default: ""

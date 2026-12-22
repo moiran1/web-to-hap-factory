@@ -23,9 +23,12 @@ $:
         - name: "注入配置并准备构建工程"
           script: |
             export APP_DIR="${APP_DIR:-decision-wheel}"
-            export RELEASE_TAG="${RELEASE_TAG:-hap-releases}"
             node scripts/prepare.mjs
             cat build-work/.build-meta.env
+            if [ -z "${RELEASE_TAG:-}" ]; then
+              RELEASE_TAG="$(grep '^RELEASE_TAG=' build-work/.build-meta.env | cut -d= -f2-)"
+              export RELEASE_TAG
+            fi
 
         - name: "编译未签名 HAP"
           script: |
@@ -70,8 +73,8 @@ $:
         - name: "创建或更新 Release"
           type: git:release
           options:
-            tag: ${RELEASE_TAG:-hap-releases}
-            title: "未签名 HAP 构建产物 (${RELEASE_TAG:-hap-releases})"
+            tag: ${RELEASE_TAG:-decision-wheel-v1.0.1}
+            title: "未签名 HAP 构建产物 (${RELEASE_TAG:-decision-wheel-v1.0.1})"
             description: "由 CNB 云端打包工厂自动编译的未签名 HarmonyOS ArkWeb .hap 安装包。下载后签名即可安装。"
             preRelease: false
             overlying: true
@@ -79,6 +82,6 @@ $:
         - name: "上传未签名 HAP 到 Release 附件"
           image: cnbcool/attachments:latest
           settings:
-            tag: ${RELEASE_TAG:-hap-releases}
+            tag: ${RELEASE_TAG:-decision-wheel-v1.0.1}
             attachments:
               - "dist/*.hap"
