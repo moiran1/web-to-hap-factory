@@ -177,7 +177,7 @@
 
             <!-- 逐条编辑视图 -->
             <div id="list-editor">
-              <div class="weight-tip">点击 <strong>− / +</strong> 调节权重（1~10），扇区大小与中奖概率实时联动</div>
+              <div class="weight-tip">权重支持 <strong>0.1~10</strong>（可点 <strong>− / +</strong> 微调 0.1 或直接输入小数），扇区大小与概率实时联动</div>
               <ul id="option-list" class="option-list"></ul>
               <div class="option-toolbar">
                 <button id="btn-shuffle-options" class="chip-btn" type="button">打乱顺序</button>
@@ -188,8 +188,8 @@
 
             <!-- 批量粘贴视图 -->
             <div id="batch-editor" hidden>
-              <p class="batch-hint">每行一个选项；可选在末尾加 <code>*权重</code>（例如 <code>火锅 *2</code>，权重范围 1~10）。</p>
-              <textarea id="textarea-batch" class="batch-textarea" rows="10" placeholder="火锅 *2&#10;烧烤&#10;麻辣烫&#10;日料"></textarea>
+              <p class="batch-hint">每行一个选项；可选在末尾加 <code>*权重</code>（例如 <code>火锅 *1.5</code>、<code>轻食 *0.5</code>，范围 0.1~10，精确到小数点后一位）。</p>
+              <textarea id="textarea-batch" class="batch-textarea" rows="10" placeholder="火锅 *1.5&#10;烧烤&#10;麻辣烫 *0.5&#10;日料"></textarea>
               <div class="batch-actions">
                 <button id="btn-apply-batch" class="accent-btn full-width" type="button">应用批量文本</button>
                 <button id="btn-cancel-batch" class="ghost-btn full-width" type="button">返回逐条编辑</button>

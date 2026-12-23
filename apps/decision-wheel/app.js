@@ -7,8 +7,9 @@
   const THEME_KEY = 'dw_theme';
   const MUTED_KEY = 'dw_muted';
   const MAX_HISTORY = 100;
-  const MIN_WEIGHT = 1;
+  const MIN_WEIGHT = 0.1;
   const MAX_WEIGHT = 10;
+  const WEIGHT_STEP = 0.1;
   const MAX_COOLDOWN_DAYS = 365;
   const WEEKDAYS_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
@@ -67,6 +68,37 @@
 
   function clamp(val, min, max) {
     return Math.min(max, Math.max(min, val));
+  }
+
+  function normalizeWeight(raw, fallback = 1) {
+    if (raw === null || raw === undefined || raw === '') return fallback;
+    const num = Number(raw);
+    if (!Number.isFinite(num)) return fallback;
+    if (num <= 0) return MIN_WEIGHT;
+    return clamp(Math.round(num * 10) / 10, MIN_WEIGHT, MAX_WEIGHT);
+  }
+
+  function formatWeight(weight) {
+    const w = normalizeWeight(weight);
+    return Number.isInteger(w) ? String(w) : w.toFixed(1);
+  }
+
+  function formatSharePercent(share) {
+    const pct = share * 100;
+    if (pct > 0 && pct < 0.1) return '<0.1%';
+    return `${pct.toFixed(1).replace(/\.0$/, '')}%`;
+  }
+
+  function parseWeightDraft(rawStr) {
+    const cleaned = String(rawStr || '')
+      .trim()
+      .replace(/[。，,]/g, '.')
+      .replace(/^[×xX*]\s*/, '');
+    if (!cleaned || cleaned === '.' || !/^\d*(?:\.\d*)?$/.test(cleaned)) {
+      return null;
+    }
+    const num = Number(cleaned);
+    return Number.isFinite(num) ? num : null;
   }
 
   function normalizeAngleDelta(delta) {
@@ -238,7 +270,7 @@
     const active = items.filter((it) => !it.excluded && !isItemOnCooldown(it, todayKey) && it.label.trim() !== '');
     if (active.length === 0) return [];
 
-    const totalWeight = active.reduce((sum, it) => sum + clamp(Math.round(it.weight || 1), MIN_WEIGHT, MAX_WEIGHT), 0);
+    const totalWeight = active.reduce((sum, it) => sum + normalizeWeight(it.weight), 0);
     const colorIndices = [];
     for (let i = 0; i < active.length; i++) {
       let c = i % PALETTE.length;
@@ -259,7 +291,7 @@
     let cursor = 0;
     for (let i = 0; i < active.length; i++) {
       const item = active[i];
-      const w = clamp(Math.round(item.weight || 1), MIN_WEIGHT, MAX_WEIGHT);
+      const w = normalizeWeight(item.weight);
       const share = w / totalWeight;
       const span = share * TWO_PI;
       const start = cursor;
@@ -346,7 +378,7 @@
             return {
               id: typeof it.id === 'string' && it.id ? it.id : makeId('opt'),
               label: it.label.trim().slice(0, 32),
-              weight: clamp(Math.round(Number(it.weight) || 1), MIN_WEIGHT, MAX_WEIGHT),
+              weight: normalizeWeight(it.weight, 1),
               excluded: false, // 临时屏蔽不跨刷新持久化丢弃选项
               cooldownUntil
             };
@@ -435,7 +467,7 @@
           items: w.items.map((it) => ({
             id: it.id,
             label: it.label,
-            weight: it.weight,
+            weight: normalizeWeight(it.weight, 1),
             cooldownUntil: it.cooldownUntil || null
           }))
         })),
@@ -1007,8 +1039,15 @@
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
 
-        const label = truncateText(ctx, s.item.label, maxTextW - (hasCustomWeights && s.weight > 1 ? 26 : 0));
-        const showWeightBadge = hasCustomWeights && s.weight > 1 && s.span > 0.28;
+        const weightTag = `×${formatWeight(s.weight)}`;
+        const showWeightBadge = hasCustomWeights && s.weight !== 1 && s.span > 0.28;
+        let badgeGap = 0;
+        if (showWeightBadge) {
+          ctx.font = `700 ${Math.max(10, baseFont * 0.66).toFixed(1)}px -apple-system, sans-serif`;
+          badgeGap = ctx.measureText(weightTag).width + 6;
+          ctx.font = `800 ${baseFont.toFixed(1)}px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
+        }
+        const label = truncateText(ctx, s.item.label, Math.max(20, maxTextW - badgeGap));
 
         ctx.fillStyle = '#FFFFFF';
         ctx.shadowColor = 'rgba(0, 0, 0, 0.36)';
@@ -1017,11 +1056,11 @@
         ctx.shadowOffsetY = 1;
 
         if (showWeightBadge) {
-          ctx.fillText(label, textOuterR - 22, 0);
+          ctx.fillText(label, textOuterR - badgeGap, 0);
           ctx.shadowBlur = 0;
           ctx.font = `700 ${Math.max(10, baseFont * 0.66).toFixed(1)}px -apple-system, sans-serif`;
           ctx.fillStyle = 'rgba(255,255,255,0.88)';
-          ctx.fillText(`×${s.weight}`, textOuterR, 0.5);
+          ctx.fillText(weightTag, textOuterR, 0.5);
         } else {
           ctx.fillText(label, textOuterR, 0);
         }
@@ -1430,8 +1469,7 @@
     renderTodayDate();
     els.resultSwatch.style.background = win.color;
     els.resultTitle.textContent = win.label;
-    const pct = (win.share * 100).toFixed(1).replace(/\.0$/, '');
-    els.resultMeta.textContent = `来自「${win.wheelName}」· 概率 ${pct}%`;
+    els.resultMeta.textContent = `来自「${win.wheelName}」· 概率 ${formatSharePercent(win.share)}`;
 
     const wheel = state.wheels.find((w) => w.id === win.wheelId) || getActiveWheel();
     const mealEnabled = isMealWheel(wheel);
@@ -1704,6 +1742,30 @@
     return map;
   }
 
+  function updateOptionSharesInPlace(wheel) {
+    const infoMap = getActiveColorMap(wheel);
+    const itemMap = new Map(wheel.items.map((it) => [it.id, it]));
+    els.optionList.querySelectorAll('.option-row[data-item-id]').forEach((row) => {
+      const item = itemMap.get(row.dataset.itemId);
+      if (!item) return;
+      const onCooldown = isItemOnCooldown(item, currentTodayKey);
+      const info = infoMap.get(item.id);
+      const shareSpan = row.querySelector('.weight-share');
+      if (shareSpan) {
+        shareSpan.textContent = onCooldown
+          ? '冷却跳过'
+          : item.excluded
+            ? '本轮跳过'
+            : `概率 ${info ? formatSharePercent(info.share) : '0%'}`;
+      }
+      const w = normalizeWeight(item.weight);
+      const minusBtn = row.querySelector('[data-step="minus"]');
+      const plusBtn = row.querySelector('[data-step="plus"]');
+      if (minusBtn) minusBtn.disabled = w <= MIN_WEIGHT;
+      if (plusBtn) plusBtn.disabled = w >= MAX_WEIGHT;
+    });
+  }
+
   function renderOptions() {
     const wheel = getActiveWheel();
     els.metaWheelEmoji.textContent = wheel.emoji;
@@ -1719,11 +1781,12 @@
       const remainDays = onCooldown ? getCooldownRemainingDays(item, currentTodayKey) : 0;
 
       const li = document.createElement('li');
+      li.dataset.itemId = item.id;
       li.className = 'option-row' + (onCooldown ? ' is-cooldown' : item.excluded ? ' is-excluded' : '');
 
       const info = infoMap.get(item.id);
       const dotColor = info ? info.color : PALETTE[index % PALETTE.length];
-      const shareText = info ? `${(info.share * 100).toFixed(1).replace(/\.0$/, '')}%` : (onCooldown ? '冷却中' : '已屏蔽');
+      const shareText = info ? formatSharePercent(info.share) : (onCooldown ? '冷却中' : '已屏蔽');
 
       const top = document.createElement('div');
       top.className = 'option-row-top';
@@ -1809,34 +1872,95 @@
       const minusBtn = document.createElement('button');
       minusBtn.type = 'button';
       minusBtn.className = 'step-btn';
+      minusBtn.dataset.step = 'minus';
       minusBtn.textContent = '−';
-      minusBtn.disabled = item.weight <= MIN_WEIGHT;
+      minusBtn.disabled = normalizeWeight(item.weight) <= MIN_WEIGHT;
       minusBtn.setAttribute('aria-label', '降低权重');
       minusBtn.addEventListener('click', () => {
-        if (item.weight > MIN_WEIGHT) {
-          item.weight -= 1;
+        const curTenths = Math.round(normalizeWeight(item.weight) * 10);
+        if (curTenths > Math.round(MIN_WEIGHT * 10)) {
+          item.weight = normalizeWeight((curTenths - 1) / 10);
           onWheelDataChanged(true);
         }
       });
 
-      const weightVal = document.createElement('span');
-      weightVal.className = 'weight-value';
-      weightVal.textContent = `×${item.weight}`;
+      const weightWrap = document.createElement('label');
+      weightWrap.className = 'weight-input-wrap';
+      weightWrap.title = '支持 0.1~10，精确到小数点后一位';
+
+      const weightPrefix = document.createElement('span');
+      weightPrefix.className = 'weight-prefix';
+      weightPrefix.setAttribute('aria-hidden', 'true');
+      weightPrefix.textContent = '×';
+
+      const weightInput = document.createElement('input');
+      weightInput.type = 'text';
+      weightInput.inputMode = 'decimal';
+      weightInput.autocomplete = 'off';
+      weightInput.spellcheck = false;
+      weightInput.maxLength = 5;
+      weightInput.className = 'weight-input';
+      weightInput.value = formatWeight(item.weight);
+      weightInput.setAttribute('aria-label', `${item.label} 权重`);
+
+      weightInput.addEventListener('focus', () => {
+        weightInput.select();
+      });
+
+      weightInput.addEventListener('input', () => {
+        const parsed = parseWeightDraft(weightInput.value);
+        if (parsed !== null && parsed >= MIN_WEIGHT) {
+          const next = normalizeWeight(parsed);
+          if (next !== item.weight) {
+            item.weight = next;
+            saveState();
+            refreshSectors();
+            drawWheel();
+            updateOptionSharesInPlace(wheel);
+          }
+        }
+      });
+
+      weightInput.addEventListener('keydown', (evt) => {
+        if (evt.key === 'Enter') {
+          evt.preventDefault();
+          weightInput.blur();
+        } else if (evt.key === 'Escape') {
+          weightInput.value = formatWeight(item.weight);
+          weightInput.blur();
+        }
+      });
+
+      weightInput.addEventListener('blur', () => {
+        const parsed = parseWeightDraft(weightInput.value);
+        if (parsed === null) {
+          weightInput.value = formatWeight(item.weight);
+          return;
+        }
+        item.weight = normalizeWeight(parsed, item.weight);
+        weightInput.value = formatWeight(item.weight);
+        onWheelDataChanged(false, true);
+        updateOptionSharesInPlace(wheel);
+      });
+
+      weightWrap.append(weightPrefix, weightInput);
 
       const plusBtn = document.createElement('button');
       plusBtn.type = 'button';
       plusBtn.className = 'step-btn';
+      plusBtn.dataset.step = 'plus';
       plusBtn.textContent = '+';
-      plusBtn.disabled = item.weight >= MAX_WEIGHT;
+      plusBtn.disabled = normalizeWeight(item.weight) >= MAX_WEIGHT;
       plusBtn.setAttribute('aria-label', '提高权重');
       plusBtn.addEventListener('click', () => {
-        if (item.weight < MAX_WEIGHT) {
-          item.weight += 1;
+        const curTenths = Math.round(normalizeWeight(item.weight) * 10);
+        if (curTenths < Math.round(MAX_WEIGHT * 10)) {
+          item.weight = normalizeWeight((curTenths + 1) / 10);
           onWheelDataChanged(true);
         }
       });
 
-      stepper.append(minusBtn, weightVal, plusBtn);
+      stepper.append(minusBtn, weightWrap, plusBtn);
 
       const shareSpan = document.createElement('span');
       shareSpan.className = 'weight-share';
@@ -2104,7 +2228,7 @@
   function syncBatchTextarea() {
     const wheel = getActiveWheel();
     els.textareaBatch.value = wheel.items
-      .map((it) => (it.weight > 1 ? `${it.label} *${it.weight}` : it.label))
+      .map((it) => (normalizeWeight(it.weight) !== 1 ? `${it.label} *${formatWeight(it.weight)}` : it.label))
       .join('\n');
   }
 
@@ -2290,13 +2414,13 @@
     }
 
     const nextItems = lines.map((line) => {
-      const m = line.match(/^(.*?)\s*\*(\d+)\s*$/);
+      const m = line.match(/^(.*?)\s*\*\s*(\d+(?:\.\d+)?|\.\d+)\s*$/);
       if (m && m[1].trim()) {
         const label = m[1].trim().slice(0, 32);
         return {
           id: makeId('opt'),
           label,
-          weight: clamp(parseInt(m[2], 10) || 1, MIN_WEIGHT, MAX_WEIGHT),
+          weight: normalizeWeight(parseFloat(m[2]), 1),
           excluded: false,
           cooldownUntil: existingCooldownMap.get(label) || null
         };
@@ -2397,7 +2521,7 @@
           items: w.items.map((it) => ({
             id: it.id,
             label: it.label,
-            weight: it.weight,
+            weight: normalizeWeight(it.weight, 1),
             cooldownUntil: it.cooldownUntil || null
           }))
         })),
